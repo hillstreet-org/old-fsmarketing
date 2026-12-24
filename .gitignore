@@ -45,3 +45,6 @@ my-rules.md
 .stversions/
 .DS_Store
 Thumbs.db
+
+# local DATA_DIR for dev runs
+.data/
