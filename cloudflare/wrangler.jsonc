@@ -44,6 +44,12 @@
       "bucket_name": "fsmarketing-os"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "fsmarketing_wk",
+      "id": "63f0c009504d4eeeacc7b61205bf1946"
+    }
+  ],
   "queues": {
     "producers": [
       {
