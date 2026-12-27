@@ -60,12 +60,6 @@
         "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
         "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro"
       },
-      "r2_buckets": [
-        {
-          "binding": "ASSETS",
-          "bucket_name": "fsmarketing-staging-os"
-        }
-      ],
       "preview_urls": false
     }
   },
