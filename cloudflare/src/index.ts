@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, importJWK, jwtVerify, type JWTPayload, type JsonWebKey } from "jose";
 import { clerkInstrumentHandler } from "@clerk/mcp-tools/fetch";
 import {
   AGENT_TOKEN_SCOPES,
@@ -10,36 +10,21 @@ import {
 
 const MCP_RESOURCE_URL = "https://mcp.fsmarketing.pro/mcp";
 
-async function verifyClerkOAuthToken(token: string, _request: Request) {
-  if (!envAtRuntime.CLERK_ISSUER || !envAtRuntime.CLERK_JWKS_URL || !envAtRuntime.CLERK_PUBLISHABLE_KEY) {
-    throw new Error("Clerk env not configured for MCP OAuth verification");
+function mcpVerifyKey(env: Env): CryptoKey | ReturnType<typeof createRemoteJWKSet> | undefined {
+  const jwk = env.CLERK_MCP_JWK;
+  if (jwk) {
+    try {
+      const key = JSON.parse(jwk) as JsonWebKey;
+      return importJWK(key, "RS256") as CryptoKey;
+    } catch {
+      return undefined;
+    }
   }
-  const jwks = createRemoteJWKSet({
-    jwksUri: envAtRuntime.CLERK_JWKS_URL,
-    cache: true,
-  });
-  const { payload } = await jwtVerify(token, jwks, {
-    issuer: envAtRuntime.CLERK_ISSUER,
-    audience: [MCP_RESOURCE_URL, envAtRuntime.CLERK_ISSUER],
-  });
-  return {
-    userId: payload.sub ?? "",
-    clientId: payload.azp ?? "",
-    scopes: (payload.scp as string | string[] | undefined)
-      ? Array.isArray(payload.scp) ? payload.scp : String(payload.scp).split(" ")
-      : [],
-    id: payload.jti ?? "",
-    subject: payload.sub ?? "",
-    getToken: () => token,
-  };
+  if (env.CLERK_JWKS_URL) {
+    return createRemoteJWKSet(new URL(env.CLERK_JWKS_URL));
+  }
+  return undefined;
 }
-
-const envAtRuntime = {
-  get CLERK_ISSUER() { return typeof process !== "undefined" ? process.env.CLERK_ISSUER : undefined; },
-  get CLERK_JWKS_URL() { return typeof process !== "undefined" ? process.env.CLERK_JWKS_URL : undefined; },
-  get CLERK_PUBLISHABLE_KEY() { return typeof process !== "undefined" ? process.env.CLERK_PUBLISHABLE_KEY : undefined; },
-  get CLERK_SECRET_KEY() { return typeof process !== "undefined" ? process.env.CLERK_SECRET_KEY : undefined; },
-};
 
 export interface Env {
   DB: D1Database;
@@ -372,8 +357,32 @@ export default {
         scopes: ["mcp:read", "jobs:read", "jobs:create"],
       };
       const handler = createMcpRequestHandler(env.DB, identity, createJobRecord);
+      const verifyKey = mcpVerifyKey(env);
+      async function verifyClerkOAuthToken(token: string, request: any) {
+        if (!verifyKey) {
+          throw new Error("MCP verification key not configured");
+        }
+        const { payload } = await jwtVerify(token, verifyKey, {
+          issuer: env.CLERK_ISSUER!,
+          audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
+        });
+        const p = payload as Record<string, unknown> & { sub?: string; jti?: string; azp?: string };
+        return {
+          userId: String(p.sub ?? ""),
+          clientId: String(p.azp ?? ""),
+          scopes: (() => {
+            const scp = p.scp as string | string[] | undefined;
+            return Array.isArray(scp) ? scp : scp ? String(scp).split(" ") : [];
+          })(),
+          id: String(p.jti ?? ""),
+          subject: String(p.sub ?? ""),
+          token,
+          getToken: () => token,
+        };
+      }
       const authedHandler = clerkInstrumentHandler(handler, {
-        resourceUrl: "https://mcp.fsmarketing.pro/mcp",
+        resourceUrl: MCP_RESOURCE_URL,
+        verifyToken: verifyClerkOAuthToken,
         discoverable: false,
       });
       return authedHandler(request, env, ctx);
