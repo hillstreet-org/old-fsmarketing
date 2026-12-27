@@ -1,5 +1,5 @@
-import { createRemoteJWKSet, importJWK, jwtVerify, type JWTPayload, type JsonWebKey } from "jose";
-import { clerkInstrumentHandler } from "@clerk/mcp-tools/fetch";
+import { createRemoteJWKSet, importJWK, jwtVerify, type JWTPayload, type JWK } from "jose";
+import { clerkInstrumentServer } from "@clerk/mcp-tools/fetch";
 import {
   AGENT_TOKEN_SCOPES,
   createMcpRequestHandler,
@@ -10,18 +10,18 @@ import {
 
 const MCP_RESOURCE_URL = "https://mcp.fsmarketing.pro/mcp";
 
-function mcpVerifyKey(env: Env): CryptoKey | ReturnType<typeof createRemoteJWKSet> | undefined {
+async function mcpVerifyKey(env: Env): Promise<{ kind: "static"; key: CryptoKey } | { kind: "jwks"; jwks: ReturnType<typeof createRemoteJWKSet> } | undefined> {
   const jwk = env.CLERK_MCP_JWK;
   if (jwk) {
     try {
-      const key = JSON.parse(jwk) as JsonWebKey;
-      return importJWK(key, "RS256") as CryptoKey;
+      const key = JSON.parse(jwk) as JWK;
+      return { kind: "static", key: (await importJWK(key, "RS256")) as CryptoKey };
     } catch {
       return undefined;
     }
   }
   if (env.CLERK_JWKS_URL) {
-    return createRemoteJWKSet(new URL(env.CLERK_JWKS_URL));
+    return { kind: "jwks", jwks: createRemoteJWKSet(new URL(env.CLERK_JWKS_URL)) };
   }
   return undefined;
 }
@@ -34,6 +34,7 @@ export interface Env {
   CLERK_JWKS_URL?: string;
   CLERK_SECRET_KEY?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
+  CLERK_MCP_JWK?: string;
   DEFAULT_ORGANIZATION_ID?: string;
   R2_STORAGE_ENABLED?: string;
   OPEN_CONNECT_BASE_URL?: string;
@@ -352,40 +353,70 @@ export default {
 
     if (url.pathname === "/mcp" || url.pathname === "/.well-known/oauth-protected-resource/mcp") {
       if (!env.DB) return json({ error: "database_not_configured" }, 503);
+
+      if (url.pathname === "/.well-known/oauth-protected-resource/mcp" && request.method === "GET") {
+        const metadata = {
+          resource: MCP_RESOURCE_URL,
+          authorization_servers: [env.CLERK_ISSUER!],
+        };
+        return new Response(JSON.stringify(metadata), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+        });
+      }
+
       const identity: McpServerIdentity = {
         organizationId: env.DEFAULT_ORGANIZATION_ID ?? "",
         scopes: ["mcp:read", "jobs:read", "jobs:create"],
       };
       const handler = createMcpRequestHandler(env.DB, identity, createJobRecord);
-      const verifyKey = mcpVerifyKey(env);
-      async function verifyClerkOAuthToken(token: string, request: any) {
-        if (!verifyKey) {
-          throw new Error("MCP verification key not configured");
-        }
-        const { payload } = await jwtVerify(token, verifyKey, {
-          issuer: env.CLERK_ISSUER!,
-          audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
+
+      const authHeader = request.headers.get("authorization");
+      const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+      if (!token) {
+        return new Response(JSON.stringify({ error: "missing_token" }), {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "WWW-Authenticate": `Bearer realm="${MCP_RESOURCE_URL}",error="missing_token",error_description="Clerk OAuth access token required"`,
+          },
         });
-        const p = payload as Record<string, unknown> & { sub?: string; jti?: string; azp?: string };
-        return {
-          userId: String(p.sub ?? ""),
-          clientId: String(p.azp ?? ""),
-          scopes: (() => {
-            const scp = p.scp as string | string[] | undefined;
-            return Array.isArray(scp) ? scp : scp ? String(scp).split(" ") : [];
-          })(),
-          id: String(p.jti ?? ""),
-          subject: String(p.sub ?? ""),
-          token,
-          getToken: () => token,
-        };
       }
-      const authedHandler = clerkInstrumentHandler(handler, {
-        resourceUrl: MCP_RESOURCE_URL,
-        verifyToken: verifyClerkOAuthToken,
-        discoverable: false,
-      });
-      return authedHandler(request, env, ctx);
+
+      const verifyKey = await mcpVerifyKey(env);
+      if (!verifyKey) {
+        return new Response(JSON.stringify({ error: "server_error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      let payload: JWTPayload;
+      try {
+        if (verifyKey.kind === "static") {
+          const result = await jwtVerify(token, verifyKey.key, {
+            issuer: env.CLERK_ISSUER!,
+            audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
+          });
+          payload = result.payload;
+        } else {
+          const result = await jwtVerify(token, verifyKey.jwks, {
+            issuer: env.CLERK_ISSUER!,
+            audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
+          });
+          payload = result.payload;
+        }
+      } catch {
+        return new Response(JSON.stringify({ error: "invalid_token" }), {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "WWW-Authenticate": `Bearer realm="${MCP_RESOURCE_URL}",error="invalid_token",error_description="Clerk OAuth access token verification failed"`,
+          },
+        });
+      }
+
+      return handler(request, env, ctx);
     }
 
     if (!url.pathname.startsWith("/api/v1/")) return json({ error: "not_found" }, 404);

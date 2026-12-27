@@ -40,7 +40,7 @@ beforeAll(async () => {
     }
   }
   ({ privateKey: clerkPrivateKey, publicJwk: clerkPublicJwk } = await generateClerkKeys());
-  clerkEnv = { ...clerkEnvBase, CLERK_MCP_JWK: JSON.stringify(clerkPublicJwk) };
+  clerkEnv = { ...clerkEnvBase, CLERK_MCP_JWK: JSON.stringify(clerkPublicJwk) } as Env;
 });
 
 beforeEach(async () => {
