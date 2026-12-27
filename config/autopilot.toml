@@ -1,0 +1,52 @@
+# FSMarketing autopilot configuration.
+# Fully autonomous agentic operation: no human confirmation, no Q&A, no manual steps.
+# Edit only to change behavior; every action is logged to memory.
+
+[autopilot]
+enabled = true
+mode = "continuous"          # continuous | single-cycle
+interval_seconds = 60        # poll interval between cycles
+require_confirmation = false
+allow_all = true
+auto_approve = true
+dry_run = false
+
+[decision]
+knowledge_sources = ["AGENTS.md", "CLAUDE.md", "README.md", "DESIGN.md", ".claude/skills/free247editor/SKILL.md", "docs/", "kit/docs/"]
+memory_backend = "rsrs"
+use_chat_history = true
+use_session_memory = true
+use_project_memory = true
+
+[actions]
+auto_fix = true
+auto_test = true
+auto_validate = true
+auto_merge = true
+auto_deploy = true
+auto_setup = true
+auto_scale = true
+
+[merge]
+strategy = "fast-forward"
+allow_all_branches = true
+block_on_test_failure = true
+block_on_validate_failure = true
+
+[deploy]
+provider = "docker"
+registry = "docker.io/hillstreet/open-affiliate"
+smoke_test_before_deploy = true
+require_registry_credentials = false   # skips publish gracefully when credentials absent
+
+[improvement]
+auto_dreaming = true
+self_improvement = true
+review_sessions = true
+apply_fixes_automatically = true
+max_improvements_per_cycle = 5
+
+[a2a]
+enabled = true
+protocol = "agent-to-agent"
+handoff_on_blocked = true
