@@ -17,7 +17,18 @@
     "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro",
     "CLERK_PUBLISHABLE_KEY": "",
     "CLERK_SECRET_KEY": "",
-    "DEFAULT_ORGANIZATION_ID": ""
+    "DEFAULT_ORGANIZATION_ID": "",
+    "GOOGLE_CLOUD_PROJECT": "metal-cascade-517904-u7",
+    "GOOGLE_CLOUD_LOCATION": "us-central1",
+    "GOOGLE_VERTEX_AI_REGION": "us-central1",
+    "GOOGLE_PROJECT_NUMBER": "380011800748",
+    "VERTEX_AI_MODEL_VEO3": "veo-3.0-generate-001",
+    "VERTEX_AI_MODEL_VEO2": "veo-2.0-generate-001",
+    "KLING_API_KEY": "",
+    "RUNWAY_API_KEY": "",
+    "LUMA_API_KEY": "",
+    "PIKA_API_KEY": "",
+    "MINIMAX_API_KEY": ""
   },
   "d1_databases": [
     {
