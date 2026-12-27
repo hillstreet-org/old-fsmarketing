@@ -391,7 +391,6 @@ export default {
         });
       }
 
-      let payload: JWTPayload;
       try {
         if (verifyKey.kind === "static") {
           await jwtVerify(token, verifyKey.key, {
