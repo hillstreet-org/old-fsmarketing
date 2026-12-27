@@ -130,7 +130,7 @@ def docker_build() -> bool:
 
 
 def docker_smoke() -> bool:
-    code, _, err = run(["python", "scripts/render_smoke.py"], quiet=False)
+    code, _, err = run([sys.executable, "scripts/render_smoke.py"], quiet=False)
     decision_record("docker_smoke", {"code": code, "error": err[-500:]})
     return code == 0
 
