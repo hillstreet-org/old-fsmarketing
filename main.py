@@ -6,10 +6,12 @@ from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Req
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, JSONResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from clerk_auth import authorize
+from langfuse_tracing import capture_error, flush, initialize_langfuse, trace
 from monitoring import initialize_monitoring, monitor_render, capture_render_failure
 from storage import connect as db_connect, initialize
 
 initialize_monitoring()
+initialize_langfuse()
 
 ROOT=Path(os.environ.get("DATA_DIR","/data"))
 ROOT.mkdir(parents=True,exist_ok=True)
@@ -17,6 +19,11 @@ DB=ROOT/"factory.sqlite3"
 FONT="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 app=FastAPI(title="FSMarketing",docs_url=None,redoc_url=None,openapi_url=None)
 render_lock=threading.Lock()
+
+
+@app.on_event("shutdown")
+def _shutdown():
+    flush()
 
 def connect():
     return db_connect(DB)
@@ -119,11 +126,17 @@ def make_scene(image_path,text,audio_text,target,work,index):
          "-movflags","+faststart",str(target)],180)
 
 @monitor_render
-def worker(job,name,features,cta,disclosure,assets):
+def worker(job,name,features,cta,disclosure,assets,lf=None):
     with render_lock:
         work=ROOT/job
         try:
             update(job,"rendering")
+            lf_job = lf or trace(
+                "fsmarketing.render.job",
+                id=job,
+                metadata={"name": name, "cta": cta, "disclosure": disclosure},
+                input={"features": features},
+            )
             variations=[
                 [f"Discover {name}",features[0],cta],
                 [f"Looking for {name}?",features[-1],cta],
@@ -132,6 +145,7 @@ def worker(job,name,features,cta,disclosure,assets):
             outputs=[]
             for v,lines in enumerate(variations):
                 segs=[]
+                span = lf_job.span(name=f"fsmarketing.render.scene-{v+1}", input={"lines": lines}) if lf_job else None
                 for i,sentence in enumerate(lines):
                     label=sentence
                     # Keep lines within the on-screen safe area; no fabricated testimonials.
@@ -141,6 +155,8 @@ def worker(job,name,features,cta,disclosure,assets):
                     seg=work/f"v{v}-s{i}.mp4"
                     make_scene(assets[(v+i)%len(assets)],label,sentence,seg,work,v*3+i)
                     segs.append(seg)
+                if span is not None:
+                    span.update(output={"segments": [str(s) for s in segs]})
                 listing=work/f"parts-{v}.txt"
                 listing.write_text("".join("file '"+str(f)+"'\n" for f in segs))
                 output=f"variant-{v+1}.mp4"
@@ -148,8 +164,11 @@ def worker(job,name,features,cta,disclosure,assets):
                      "-safe","0","-i",str(listing),"-c","copy",str(work/output)],90)
                 outputs.append(output)
             update(job,"complete",outputs=outputs)
+            if lf_job is not None and lf_job is not lf:
+                lf_job.update(output={"variants": outputs})
         except Exception as exc:
             capture_render_failure(exc)
+            capture_error(lf_job or lf, exc)
             update(job,"failed",error=str(exc)[:400])
 
 @app.post("/create")
@@ -179,7 +198,13 @@ async def create(name:str=Form(...),features:str=Form(...),cta:str=Form(...),
             raise HTTPException(422,"Unsupported or damaged image")
     with connect() as c:
         c.execute("INSERT INTO jobs(id,name,status,created) VALUES(?,?,?,?)",(job,name,"queued",int(time.time())))
-    threading.Thread(target=worker,args=(job,name,points,cta,disclosure,assets),daemon=True).start()
+    lf = trace(
+        "fsmarketing.api.create",
+        id=job,
+        metadata={"name": name, "cta": cta, "image_count": len(images), "feature_count": len(points)},
+        input={"features": points, "disclosure": disclosure},
+    )
+    threading.Thread(target=worker,args=(job,name,points,cta,disclosure,assets,lf),daemon=True).start()
     return RedirectResponse("/studio",status_code=303)
 
 @app.get("/video/{job}/{index}")
