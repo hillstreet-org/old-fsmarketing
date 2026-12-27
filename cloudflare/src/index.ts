@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, importJWK, jwtVerify, type JWTPayload, type JsonWebKey } from "jose";
+import { createRemoteJWKSet, importJWK, jwtVerify, type JWTPayload, type JWK } from "jose";
 import { clerkInstrumentHandler } from "@clerk/mcp-tools/fetch";
 import {
   AGENT_TOKEN_SCOPES,
@@ -10,18 +10,18 @@ import {
 
 const MCP_RESOURCE_URL = "https://mcp.fsmarketing.pro/mcp";
 
-function mcpVerifyKey(env: Env): CryptoKey | ReturnType<typeof createRemoteJWKSet> | undefined {
+async function mcpVerifyKey(env: Env): Promise<{ kind: "static"; key: CryptoKey } | { kind: "jwks"; jwks: ReturnType<typeof createRemoteJWKSet> } | undefined> {
   const jwk = env.CLERK_MCP_JWK;
   if (jwk) {
     try {
-      const key = JSON.parse(jwk) as JsonWebKey;
-      return importJWK(key, "RS256") as CryptoKey;
+      const key = JSON.parse(jwk) as JWK;
+      return { kind: "static", key: (await importJWK(key, "RS256")) as CryptoKey };
     } catch {
       return undefined;
     }
   }
   if (env.CLERK_JWKS_URL) {
-    return createRemoteJWKSet(new URL(env.CLERK_JWKS_URL));
+    return { kind: "jwks", jwks: createRemoteJWKSet(new URL(env.CLERK_JWKS_URL)) };
   }
   return undefined;
 }
@@ -34,6 +34,7 @@ export interface Env {
   CLERK_JWKS_URL?: string;
   CLERK_SECRET_KEY?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
+  CLERK_MCP_JWK?: string;
   DEFAULT_ORGANIZATION_ID?: string;
   R2_STORAGE_ENABLED?: string;
   OPEN_CONNECT_BASE_URL?: string;
@@ -357,15 +358,25 @@ export default {
         scopes: ["mcp:read", "jobs:read", "jobs:create"],
       };
       const handler = createMcpRequestHandler(env.DB, identity, createJobRecord);
-      const verifyKey = mcpVerifyKey(env);
-      async function verifyClerkOAuthToken(token: string, request: any) {
+      const verifyKey = await mcpVerifyKey(env);
+      async function verifyClerkOAuthToken(token: string, _request: any) {
         if (!verifyKey) {
           throw new Error("MCP verification key not configured");
         }
-        const { payload } = await jwtVerify(token, verifyKey, {
-          issuer: env.CLERK_ISSUER!,
-          audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
-        });
+        let payload: JWTPayload;
+        if (verifyKey.kind === "static") {
+          const result = await jwtVerify(token, verifyKey.key, {
+            issuer: env.CLERK_ISSUER!,
+            audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
+          });
+          payload = result.payload;
+        } else {
+          const result = await jwtVerify(token, verifyKey.jwks, {
+            issuer: env.CLERK_ISSUER!,
+            audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
+          });
+          payload = result.payload;
+        }
         const p = payload as Record<string, unknown> & { sub?: string; jti?: string; azp?: string };
         return {
           userId: String(p.sub ?? ""),

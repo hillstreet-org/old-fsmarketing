@@ -1,10 +1,10 @@
-import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
+import { exportJWK, generateKeyPair, SignJWT, type JWK, type KeyLike } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createExecutionContext, env } from "cloudflare:test";
 import initialMigration from "../migrations/0001_initial.sql?raw";
 import catalogIndexMigration from "../migrations/0002_products_catalog_index.sql?raw";
 import agentTokensMigration from "../migrations/0003_agent_tokens.sql?raw";
-import worker, { digestAgentToken } from "../src/index";
+import worker, { digestAgentToken, type Env } from "../src/index";
 
 process.env.NODE_ENV = "test";
 
@@ -16,20 +16,21 @@ const clerkJwksUrl = `${clerkIssuer}/.well-known/jwks.json`;
 const mcpResourceUrl = "https://mcp.fsmarketing.pro/mcp";
 const mcpMetadataUrl = "https://mcp.fsmarketing.pro/.well-known/oauth-protected-resource/mcp";
 
-const clerkEnv = {
+const clerkEnvBase = {
   DB: env.DB,
   ASSETS: env.ASSETS,
   JOB_QUEUE: env.JOB_QUEUE,
   CLERK_ISSUER: clerkIssuer,
-  CLERK_JWKS_URL: clerkJwksUrl,
   CLERK_SECRET_KEY: "clerk_test_secret",
   CLERK_PUBLISHABLE_KEY: "pk_test_Y2xlcmsuZnNtYXJrZXRpbmcudGVzdCQ",
   CLERK_AUTHORIZED_PARTIES: clerkAuthorizedParty,
   DEFAULT_ORGANIZATION_ID: organizationId,
 };
 
+let clerkEnv: Env;
+let clerkPublicJwk: JWK;
+
 let clerkPrivateKey: KeyLike;
-let clerkPublicJwk: { kty: string; kid: string; alg: string; use: string; n: string; e: string };
 
 beforeAll(async () => {
   for (const migration of [initialMigration, catalogIndexMigration, agentTokensMigration]) {
@@ -39,6 +40,7 @@ beforeAll(async () => {
     }
   }
   ({ privateKey: clerkPrivateKey, publicJwk: clerkPublicJwk } = await generateClerkKeys());
+  clerkEnv = { ...clerkEnvBase, CLERK_MCP_JWK: JSON.stringify(clerkPublicJwk) };
 });
 
 beforeEach(async () => {
