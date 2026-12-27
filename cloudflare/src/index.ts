@@ -394,17 +394,15 @@ export default {
       let payload: JWTPayload;
       try {
         if (verifyKey.kind === "static") {
-          const result = await jwtVerify(token, verifyKey.key, {
+          await jwtVerify(token, verifyKey.key, {
             issuer: env.CLERK_ISSUER!,
             audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
           });
-          payload = result.payload;
         } else {
-          const result = await jwtVerify(token, verifyKey.jwks, {
+          await jwtVerify(token, verifyKey.jwks, {
             issuer: env.CLERK_ISSUER!,
             audience: [MCP_RESOURCE_URL, env.CLERK_ISSUER!],
           });
-          payload = result.payload;
         }
       } catch {
         return new Response(JSON.stringify({ error: "invalid_token" }), {
