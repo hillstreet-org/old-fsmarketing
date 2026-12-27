@@ -28,7 +28,10 @@
     "RUNWAY_API_KEY": "",
     "LUMA_API_KEY": "",
     "PIKA_API_KEY": "",
-    "MINIMAX_API_KEY": ""
+    "MINIMAX_API_KEY": "",
+    "LANGFUSE_SECRET_KEY": "",
+    "LANGFUSE_PUBLIC_KEY": "",
+    "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com"
   },
   "d1_databases": [
     {
@@ -75,7 +78,10 @@
         "R2_STORAGE_ENABLED": "false",
         "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
         "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
-        "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro"
+        "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro",
+        "LANGFUSE_SECRET_KEY": "",
+        "LANGFUSE_PUBLIC_KEY": "",
+        "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com"
       },
       "preview_urls": false,
       "d1_databases": [],
@@ -91,6 +97,7 @@
   "routes": [
     { "pattern": "fsmarketing.pro", "custom_domain": true },
     { "pattern": "www.fsmarketing.pro", "custom_domain": true },
+    { "pattern": "app.fsmarketing.pro", "custom_domain": true },
     { "pattern": "api.fsmarketing.pro", "custom_domain": true },
     { "pattern": "mcp.fsmarketing.pro", "custom_domain": true }
   ],
