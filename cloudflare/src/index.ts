@@ -101,7 +101,6 @@ export interface Env {
 
 function landingPageHtml(env: Env): string {
   const clerkPublishableKey = env.CLERK_PUBLISHABLE_KEY || "";
-  const clerkIssuer = env.CLERK_ISSUER || "https://clerk.fsmarketing.pro";
   const modelOptions = Array.from(VIDEO_MODELS.entries())
     .map(([id, m]) => `<option value="${id}">${m.label} (${m.provider})</option>`)
     .join("\n");
@@ -110,43 +109,45 @@ function landingPageHtml(env: Env): string {
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FSMarketing &mdash; AI Video Platform</title>
 <script src="https://cdn.clerk.com/clerk.js"></script>
-<link href="https://clerk.fsmarketing.pro/@clerk/headless.css" rel="stylesheet">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; background: #0b0f19; color: #e2e8f0; line-height: 1.6; }
-header { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(255,255,255,0.08); position: sticky; top: 0; z-index: 50; padding: 1rem 2rem; }
-header .container { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
-.logo { font-size: 1.25rem; font-weight: 700; color: #fff; letter-spacing: -0.5px; display: flex; align-items: center; gap: 0.5rem; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; margin: 0; background: #0b0f19; color: #e2e8f0; line-height: 1.6; }
+header { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,255,255,0.06); position: sticky; top: 0; z-index: 100; }
+header .container { max-width: 1200px; margin: 0 auto; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
+.logo { font-size: 1.25rem; font-weight: 800; color: #fff; letter-spacing: -0.5px; display: flex; align-items: center; gap: 0.5rem; }
 .logo .mark { color: #22d3ee; }
-nav a { color: #94a3b8; text-decoration: none; margin-left: 1.5rem; font-size: 0.9rem; }
+nav { display: flex; align-items: center; gap: 0.75rem; }
+nav a { color: #94a3b8; text-decoration: none; font-size: 0.9rem; margin-left: 1rem; }
 nav a:hover { color: #fff; }
-nav .btn { background: #22d3ee; color: #000; padding: 0.5rem 1rem; border-radius: 6px; font-weight: 600; font-size: 0.85rem; }
-nav .btn:hover { background: #67e8f9; }
-main { max-width: 1200px; margin: 3rem auto; padding: 0 2rem; }
-.hero { text-align: center; padding: 4rem 0; }
+.btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 0.95rem; border: none; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+.btn-primary { background: #22d3ee; color: #000; }
+.btn-primary:hover { background: #67e8f9; transform: translateY(-1px); }
+.btn-outline { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.2); }
+.btn-outline:hover { background: rgba(255,255,255,0.08); }
+.clerk-button { padding: 0.625rem 1.25rem; font-size: 0.9rem; }
+main { max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
+.hero { text-align: center; padding: 5rem 0 3rem; }
 .hero h1 { font-size: 3rem; font-weight: 800; color: #fff; margin-bottom: 1rem; letter-spacing: -1px; }
 .hero h1 .highlight { color: #22d3ee; }
-.hero p { font-size: 1.25rem; color: #94a3b8; max-width: 600px; margin: 0 auto 2rem; }
+.hero p { font-size: 1.25rem; color: #94a3b8; max-width: 640px; margin: 0 auto 2.5rem; }
 .cta-row { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
-.btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.875rem 1.5rem; border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 1rem; border: none; cursor: pointer; transition: all 0.2s; }
-.btn-primary { background: #22d3ee; color: #000; }
-.btn-primary:hover { background: #67e8f9; transform: translateY(-2px); }
-.btn-outline { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.2); }
-.btn-outline:hover { background: rgba(255,255,255,0.05); }
-.btn.clerk-button { padding: 0.75rem 1.25rem; font-size: 0.95rem; }
-.card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-top: 3rem; }
-.card { background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 1.5rem; backdrop-filter: blur(6px); }
-.card h3 { color: #fff; margin-bottom: 0.75rem; font-size: 1.1rem; }
-.card p { color: #94a3b8; font-size: 0.9rem; margin-bottom: 1rem; }
+.features { margin-top: 4rem; }
+.features h2 { color: #fff; font-size: 1.5rem; margin-bottom: 2rem; text-align: center; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; }
+.card { background: rgba(30, 41, 59, 0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 1.75rem; backdrop-filter: blur(6px); }
 .card .tag { display: inline-block; font-size: 0.75rem; padding: 0.25rem 0.6rem; background: rgba(34, 211, 238, 0.15); color: #22d3ee; border-radius: 4px; margin-bottom: 0.75rem; }
+.card h3 { color: #fff; margin-bottom: 0.75rem; font-size: 1.1rem; }
+.card p { color: #94a3b8; font-size: 0.9rem; line-height: 1.5; }
 .generator { margin-top: 4rem; padding: 2.5rem; background: rgba(30, 41, 59, 0.4); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; backdrop-filter: blur(10px); }
 .generator h2 { color: #fff; margin-bottom: 1.5rem; font-size: 1.5rem; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 1rem; align-items: end; flex-wrap: wrap; }
-@media (max-width: 768px) { .form-row { grid-template-columns: 1fr; } .hero h1 { font-size: 2rem; } }
+.auth-required { text-align: center; padding: 3rem; color: #94a3b8; }
+.auth-required h3 { color: #fff; margin-bottom: 0.5rem; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 1rem; align-items: end; }
+@media (max-width: 768px) { .form-row { grid-template-columns: 1fr; } .hero h1 { font-size: 2rem; } .cta-row { flex-direction: column; align-items: center; width: 100%; } .cta-row .btn { width: 100%; justify-content: center; } }
 select, input[type="text"], textarea { width: 100%; padding: 0.875rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(15, 23, 42, 0.6); color: #fff; font-size: 0.95rem; }
 select option { background: #1e293b; color: #e2e8f0; }
 textarea { min-height: 100px; resize: vertical; }
-.auth-state { margin-top: 2rem; padding: 1rem; background: rgba(34, 211, 238, 0.1); border-radius: 8px; border: 1px solid rgba(34, 211, 238, 0.2); color: #fff; }
+.auth-state { margin-top: 1rem; padding: 1rem; background: rgba(34, 211, 238, 0.1); border-radius: 8px; border: 1px solid rgba(34, 211, 238, 0.2); color: #fff; }
 .user-info { margin-top: 0.5rem; font-size: 0.9rem; color: #94a3b8; }
 .status-badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; margin-top: 0.5rem; }
 .status-ready { background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
@@ -155,6 +156,7 @@ textarea { min-height: 100px; resize: vertical; }
 .result.hidden { display: none; }
 .result video { width: 100%; max-width: 400px; border-radius: 8px; margin-top: 0.75rem; }
 footer { margin-top: 4rem; padding: 2rem 0; text-align: center; color: #64748b; font-size: 0.85rem; border-top: 1px solid rgba(255,255,255,0.06); }
+.clerk-sign-in-button, .clerk-sign-up-button { font-size: 0.9rem !important; }
 </style>
 </head>
 <body>
@@ -170,33 +172,36 @@ footer { margin-top: 4rem; padding: 2rem 0; text-align: center; color: #64748b; 
 <main>
   <section class="hero">
     <h1>AI Video <span class="highlight">Platform</span></h1>
-    <p>Generate short-form affiliate videos from your product content. Powered by Clerk auth, Langfuse tracing, and Vertex AI video models.</p>
+    <p>Generate professional affiliate short-form videos from your product content. Powered by Clerk authentication, Langfuse tracing, and leading AI video models.</p>
     <div class="cta-row">
       <a href="#generator" class="btn btn-primary">Create Video</a>
-      <a href="/api/v1/products" class="btn btn-outline">View Products</a>
+      <a href="/api/v1/products" class="btn btn-outline">Products</a>
     </div>
   </section>
 
-  <section class="card-grid">
-    <div class="card">
-      <div class="tag">Video Generation</div>
-      <h3>AI Video Models</h3>
-      <p>Choose from Veo 3, Veo 2, Kling, Runway Gen-3, Luma, Pika, and MiniMax.</p>
-    </div>
-    <div class="card">
-      <div class="tag">Clerk Auth</div>
-      <h3>Secure Sign-In</h3>
-      <p>Clerk-managed authentication with organizations, roles, and scoped API tokens.</p>
-    </div>
-    <div class="card">
-      <div class="tag">Langfuse Tracing</div>
-      <h3>End-to-End Tracing</h3>
-      <p>Every render job traced end-to-end in Langfuse for observability and debugging.</p>
-    </div>
-    <div class="card">
-      <div class="tag">Cloud Run</div>
-      <h3>Serverless Rendering</h3>
-      <p>Containerized rendering pipeline on Google Cloud Run, triggered via Cloudflare Queues.</p>
+  <section class="features">
+    <h2>Platform</h2>
+    <div class="card-grid">
+      <div class="card">
+        <div class="tag">Video Generation</div>
+        <h3>AI Video Models</h3>
+        <p>Choose from Veo 3, Veo 2, Kling 1.6, Runway Gen-3, Luma Dream Machine, Pika 1.5, and MiniMax.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Clerk Auth</div>
+        <h3>Secure Sign-In</h3>
+        <p>Clerk-managed authentication with organizations, roles, and scoped API tokens.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Langfuse Tracing</div>
+        <h3>End-to-End Tracing</h3>
+        <p>Every render job traced end-to-end in Langfuse for observability.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Cloud Run</div>
+        <h3>Serverless Rendering</h3>
+        <p>Containerized rendering pipeline on Google Cloud Run, triggered via Cloudflare Queues.</p>
+      </div>
     </div>
   </section>
 
@@ -205,7 +210,7 @@ footer { margin-top: 4rem; padding: 2rem 0; text-align: center; color: #64748b; 
     <div id="auth-state" class="auth-state hidden">
       <div>Signed in as <span id="user-name"></span> (<span id="user-id"></span>)</div>
       <div class="user-info">Organization: <span id="org-id"></span></div>
-      <button class="btn btn-outline" id="sign-out-btn" style="margin-top:0.5rem;">Sign out</button>
+      <button class="btn btn-outline clerk-button" id="sign-out-btn" style="margin-top:0.5rem;">Sign out</button>
     </div>
     <form id="video-form" class="form-row">
       <select id="model-select" required>
