@@ -1,10 +1,45 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { clerkInstrumentHandler } from "@clerk/mcp-tools/fetch";
 import {
   AGENT_TOKEN_SCOPES,
   createMcpRequestHandler,
   type AgentTokenIdentity,
   type AgentTokenScope,
+  type McpServerIdentity,
 } from "./mcp";
+
+const MCP_RESOURCE_URL = "https://mcp.fsmarketing.pro/mcp";
+
+async function verifyClerkOAuthToken(token: string, _request: Request) {
+  if (!envAtRuntime.CLERK_ISSUER || !envAtRuntime.CLERK_JWKS_URL || !envAtRuntime.CLERK_PUBLISHABLE_KEY) {
+    throw new Error("Clerk env not configured for MCP OAuth verification");
+  }
+  const jwks = createRemoteJWKSet({
+    jwksUri: envAtRuntime.CLERK_JWKS_URL,
+    cache: true,
+  });
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer: envAtRuntime.CLERK_ISSUER,
+    audience: [MCP_RESOURCE_URL, envAtRuntime.CLERK_ISSUER],
+  });
+  return {
+    userId: payload.sub ?? "",
+    clientId: payload.azp ?? "",
+    scopes: (payload.scp as string | string[] | undefined)
+      ? Array.isArray(payload.scp) ? payload.scp : String(payload.scp).split(" ")
+      : [],
+    id: payload.jti ?? "",
+    subject: payload.sub ?? "",
+    getToken: () => token,
+  };
+}
+
+const envAtRuntime = {
+  get CLERK_ISSUER() { return typeof process !== "undefined" ? process.env.CLERK_ISSUER : undefined; },
+  get CLERK_JWKS_URL() { return typeof process !== "undefined" ? process.env.CLERK_JWKS_URL : undefined; },
+  get CLERK_PUBLISHABLE_KEY() { return typeof process !== "undefined" ? process.env.CLERK_PUBLISHABLE_KEY : undefined; },
+  get CLERK_SECRET_KEY() { return typeof process !== "undefined" ? process.env.CLERK_SECRET_KEY : undefined; },
+};
 
 export interface Env {
   DB: D1Database;
@@ -330,15 +365,18 @@ export default {
       );
     }
 
-    if (url.pathname === "/mcp") {
+    if (url.pathname === "/mcp" || url.pathname === "/.well-known/oauth-protected-resource/mcp") {
       if (!env.DB) return json({ error: "database_not_configured" }, 503);
-      const agentToken = await authenticateAgentToken(request, env);
-      if (!agentToken) return json({ error: "unauthorized" }, 401);
-      if (!agentToken.scopes.includes("mcp:read")) {
-        return json({ error: "insufficient_scope", required_scope: "mcp:read" }, 403);
-      }
-      const handler = createMcpRequestHandler(env.DB, agentToken, createJobRecord);
-      return handler(request, env, ctx);
+      const identity: McpServerIdentity = {
+        organizationId: env.DEFAULT_ORGANIZATION_ID ?? "",
+        scopes: ["mcp:read", "jobs:read", "jobs:create"],
+      };
+      const handler = createMcpRequestHandler(env.DB, identity, createJobRecord);
+      const authedHandler = clerkInstrumentHandler(handler, {
+        resourceUrl: "https://mcp.fsmarketing.pro/mcp",
+        discoverable: false,
+      });
+      return authedHandler(request, env, ctx);
     }
 
     if (!url.pathname.startsWith("/api/v1/")) return json({ error: "not_found" }, 404);

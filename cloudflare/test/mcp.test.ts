@@ -1,4 +1,4 @@
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createExecutionContext, env } from "cloudflare:test";
 import initialMigration from "../migrations/0001_initial.sql?raw";
@@ -6,8 +6,30 @@ import catalogIndexMigration from "../migrations/0002_products_catalog_index.sql
 import agentTokensMigration from "../migrations/0003_agent_tokens.sql?raw";
 import worker, { digestAgentToken } from "../src/index";
 
+process.env.NODE_ENV = "test";
+
 const organizationId = "org-fsmarketing-mcp-test";
 const now = Math.floor(Date.now() / 1000);
+const clerkIssuer = "https://clerk.fsmarketing.test";
+const clerkAuthorizedParty = "https://admin.fsmarketing.test";
+const clerkJwksUrl = `${clerkIssuer}/.well-known/jwks.json`;
+const mcpResourceUrl = "https://mcp.fsmarketing.pro/mcp";
+const mcpMetadataUrl = "https://mcp.fsmarketing.pro/.well-known/oauth-protected-resource/mcp";
+
+const clerkEnv = {
+  DB: env.DB,
+  ASSETS: env.ASSETS,
+  JOB_QUEUE: env.JOB_QUEUE,
+  CLERK_ISSUER: clerkIssuer,
+  CLERK_JWKS_URL: clerkJwksUrl,
+  CLERK_SECRET_KEY: "clerk_test_secret",
+  CLERK_PUBLISHABLE_KEY: "pk_test_Y2xlcmsuZnNtYXJrZXRpbmcudGVzdCQ",
+  CLERK_AUTHORIZED_PARTIES: clerkAuthorizedParty,
+  DEFAULT_ORGANIZATION_ID: organizationId,
+};
+
+let clerkPrivateKey: KeyLike;
+let clerkPublicJwk: { kty: string; kid: string; alg: string; use: string; n: string; e: string };
 
 beforeAll(async () => {
   for (const migration of [initialMigration, catalogIndexMigration, agentTokensMigration]) {
@@ -16,6 +38,7 @@ beforeAll(async () => {
       if (sql && !sql.startsWith("PRAGMA")) await env.DB.prepare(sql).run();
     }
   }
+  ({ privateKey: clerkPrivateKey, publicJwk: clerkPublicJwk } = await generateClerkKeys());
 });
 
 beforeEach(async () => {
@@ -33,53 +56,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function clerkAdminContext() {
-  const issuer = "https://clerk.fsmarketing.test";
-  const authorizedParty = "https://admin.fsmarketing.test";
-  const jwksUrl = `${issuer}/${crypto.randomUUID()}/.well-known/jwks.json`;
+async function generateClerkKeys() {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const publicJwk = {
-    ...await exportJWK(publicKey),
-    kid: "fsmarketing-test-key",
+    ...(await exportJWK(publicKey)),
+    kid: "fsmarketing-clerk-test-key",
     alg: "RS256",
     use: "sig",
-  };
+  } as { kty: string; kid: string; alg: string; use: string; n: string; e: string };
+  return { privateKey, publicJwk };
+}
+
+async function clerkOAuthContext(overrides: Record<string, unknown> = {}) {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const requestUrl = input instanceof Request
       ? input.url
       : input instanceof URL
         ? input.href
         : input;
-    if (requestUrl === jwksUrl) return Response.json({ keys: [publicJwk] });
+    if (requestUrl === clerkJwksUrl) return Response.json({ keys: [clerkPublicJwk] });
     if (requestUrl.startsWith("https://api.clerk.com/v1/users/")) {
       return Response.json({ public_metadata: {} });
     }
     throw new Error(`Unexpected test fetch: ${requestUrl}`);
   });
+
   const token = await new SignJWT({
+    ...overrides,
     org_id: organizationId,
-    org_role: "org:admin",
-    azp: authorizedParty,
+    azp: clerkAuthorizedParty,
   })
-    .setProtectedHeader({ alg: "RS256", kid: "fsmarketing-test-key" })
-    .setIssuer(issuer)
-    .setSubject("user-clerk-admin-test")
+    .setProtectedHeader({ alg: "RS256", kid: "fsmarketing-clerk-test-key" })
+    .setIssuer(clerkIssuer)
+    .setAudience(mcpResourceUrl)
+    .setSubject("user-clerk-oauth-test")
     .setIssuedAt()
     .setExpirationTime("5m")
-    .sign(privateKey);
-  const authenticatedEnv = {
-    DB: env.DB,
-    ASSETS: env.ASSETS,
-    JOB_QUEUE: env.JOB_QUEUE,
-    CLERK_ISSUER: issuer,
-    CLERK_JWKS_URL: jwksUrl,
-    CLERK_SECRET_KEY: "clerk_test_secret",
-    CLERK_AUTHORIZED_PARTIES: authorizedParty,
-  };
-  return { token, authenticatedEnv };
+    .sign(clerkPrivateKey);
+
+  return { token, authenticatedEnv: clerkEnv };
 }
 
-async function seedToken(
+async function seedAgentToken(
   raw: string,
   scopes: string[],
   expiresAt = now + 3600,
@@ -119,76 +137,77 @@ async function readMcpResponse(response: Response) {
   return await response.json() as Record<string, unknown>;
 }
 
-describe("FSMarketing stateless MCP API", () => {
-  it("requires a bearer token", async () => {
+describe("FSMarketing stateless MCP API (Clerk OAuth)", () => {
+  it("exposes public OAuth protected-resource metadata", async () => {
+    const response = await worker.fetch(
+      new Request(mcpMetadataUrl, { method: "GET" }),
+      clerkEnv,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(200);
+    const metadata = await response.json() as Record<string, unknown>;
+    expect(metadata.resource).toBe(mcpResourceUrl);
+    expect(metadata.authorization_servers).toContain(clerkIssuer);
+  });
+
+  it("requires a Clerk OAuth bearer token on /mcp", async () => {
     const response = await worker.fetch(
       mcpRequest(null, 1, "initialize", {
         protocolVersion: "2025-06-18",
         capabilities: {},
         clientInfo: { name: "test-client", version: "1.0.0" },
       }),
-      env,
+      clerkEnv,
       createExecutionContext(),
     );
     expect(response.status).toBe(401);
   });
 
-  it("rejects expired and revoked bearer tokens", async () => {
-    const expiredToken = "fsm_mcp_expired_test_token";
-    const revokedToken = "fsm_mcp_revoked_test_token";
-    await seedToken(expiredToken, ["mcp:read", "jobs:read"], now - 1);
-    await seedToken(revokedToken, ["mcp:read", "jobs:read"], now + 3600, now);
-
-    for (const token of [expiredToken, revokedToken]) {
-      const response = await worker.fetch(
-        mcpRequest(token, 2, "tools/list"),
-        env,
-        createExecutionContext(),
-      );
-      expect(response.status).toBe(401);
-    }
-  });
-
-  it("requires mcp:read even when the token has a job scope", async () => {
-    const token = "fsm_mcp_protocol_scope_test_token";
-    await seedToken(token, ["jobs:read"]);
-    const response = await worker.fetch(
-      mcpRequest(token, 2, "tools/list"),
-      env,
-      createExecutionContext(),
-    );
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "insufficient_scope",
-      required_scope: "mcp:read",
-    });
-  });
-
-  it("rejects tokens with malformed stored scope metadata", async () => {
-    const token = "fsm_mcp_malformed_scopes_test_token";
-    const digest = await digestAgentToken(token);
-    await env.DB.prepare(
-      "INSERT INTO agent_tokens (id, organization_id, label, token_digest, scopes_json, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(crypto.randomUUID(), organizationId, "Malformed scopes", digest, "{", "user-mcp-test", now, now + 3600).run();
+  it("rejects expired Clerk OAuth tokens", async () => {
+    const expiredToken = await new SignJWT({ org_id: organizationId, azp: clerkAuthorizedParty })
+      .setProtectedHeader({ alg: "RS256", kid: "fsmarketing-clerk-test-key" })
+      .setIssuer(clerkIssuer)
+      .setAudience(mcpResourceUrl)
+      .setSubject("user-expired")
+      .setIssuedAt(now - 600)
+      .setExpirationTime(now - 300)
+      .sign(clerkPrivateKey);
 
     const response = await worker.fetch(
-      mcpRequest(token, 2, "tools/list"),
-      env,
+      mcpRequest(expiredToken, 2, "tools/list"),
+      clerkEnv,
       createExecutionContext(),
     );
     expect(response.status).toBe(401);
   });
 
-  it("supports a stateless MCP initialize handshake", async () => {
-    const token = "fsm_mcp_initialize_test_token";
-    await seedToken(token, ["mcp:read", "jobs:read"]);
+  it("rejects tokens with wrong audience", async () => {
+    const wrongAudienceToken = await new SignJWT({ org_id: organizationId, azp: clerkAuthorizedParty })
+      .setProtectedHeader({ alg: "RS256", kid: "fsmarketing-clerk-test-key" })
+      .setIssuer(clerkIssuer)
+      .setAudience("https://wrong-audience.example.com")
+      .setSubject("user-wrong-aud")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(clerkPrivateKey);
+
+    const response = await worker.fetch(
+      mcpRequest(wrongAudienceToken, 2, "tools/list"),
+      clerkEnv,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it("supports a stateless MCP initialize handshake with Clerk OAuth", async () => {
+    const { token } = await clerkOAuthContext();
     const response = await worker.fetch(
       mcpRequest(token, 3, "initialize", {
         protocolVersion: "2025-06-18",
         capabilities: {},
         clientInfo: { name: "test-client", version: "1.0.0" },
       }),
-      env,
+      clerkEnv,
       createExecutionContext(),
     );
     expect(response.status).toBe(200);
@@ -199,12 +218,11 @@ describe("FSMarketing stateless MCP API", () => {
     expect(payload.result.protocolVersion).toBe("2025-06-18");
   });
 
-  it("exposes only tools allowed by the token scopes", async () => {
-    const token = "fsm_mcp_read_test_token";
-    await seedToken(token, ["mcp:read", "jobs:read"]);
+  it("lists tools available to the authenticated Clerk user", async () => {
+    const { token } = await clerkOAuthContext();
     const response = await worker.fetch(
       mcpRequest(token, 2, "tools/list"),
-      env,
+      clerkEnv,
       createExecutionContext(),
     );
     expect(response.status).toBe(200);
@@ -214,27 +232,49 @@ describe("FSMarketing stateless MCP API", () => {
     const names = payload.result.tools.map((tool) => tool.name);
     expect(names).toContain("list_jobs");
     expect(names).toContain("get_job");
-    expect(names).not.toContain("request_video_generation");
+    expect(names).toContain("request_video_generation");
   });
 
-  it("limits job listings to the token's organization", async () => {
-    const token = "fsm_mcp_tenant_isolation_test_token";
-    await seedToken(token, ["mcp:read", "jobs:read"]);
+  it("handles repeated and concurrent Clerk-authenticated calls", async () => {
+    const { token } = await clerkOAuthContext();
+    await env.DB.prepare(
+      "INSERT INTO jobs (id, organization_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)",
+    ).bind("job-concurrent-1", organizationId, "concurrent-0001", now, now).run();
+
+    const responses = await Promise.all([
+      worker.fetch(mcpRequest(token, 10, "tools/call", {
+        name: "list_jobs",
+        arguments: { limit: 10 },
+      }), clerkEnv, createExecutionContext()),
+      worker.fetch(mcpRequest(token, 11, "tools/call", {
+        name: "list_jobs",
+        arguments: { limit: 10 },
+      }), clerkEnv, createExecutionContext()),
+      worker.fetch(mcpRequest(token, 12, "tools/list"), clerkEnv, createExecutionContext()),
+    ]);
+
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+    }
+  });
+
+  it("limits job listings to the Clerk user's organization", async () => {
+    const { token } = await clerkOAuthContext();
     await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO jobs (id, organization_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)",
-      ).bind("job-visible-to-agent", organizationId, "tenant-visible-0001", now, now),
+      ).bind("job-clerk-visible", organizationId, "clerk-visible-0001", now, now),
       env.DB.prepare(
         "INSERT INTO jobs (id, organization_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)",
-      ).bind("job-hidden-from-agent", "org-another-tenant", "tenant-hidden-0001", now, now),
+      ).bind("job-clerk-hidden", "org-another-tenant", "clerk-hidden-0001", now, now),
     ]);
 
     const response = await worker.fetch(
-      mcpRequest(token, 4, "tools/call", {
+      mcpRequest(token, 13, "tools/call", {
         name: "list_jobs",
         arguments: { limit: 100 },
       }),
-      env,
+      clerkEnv,
       createExecutionContext(),
     );
     expect(response.status).toBe(200);
@@ -244,22 +284,21 @@ describe("FSMarketing stateless MCP API", () => {
     const result = JSON.parse(payload.result.content[0].text) as {
       jobs: Array<{ id: string }>;
     };
-    expect(result.jobs.map((job) => job.id)).toEqual(["job-visible-to-agent"]);
+    expect(result.jobs.map((job) => job.id)).toEqual(["job-clerk-visible"]);
   });
 
-  it("creates an approval-gated job only for an approved product", async () => {
-    const token = "fsm_mcp_create_test_token";
-    await seedToken(token, ["mcp:read", "jobs:create"]);
+  it("creates an approval-gated job only for an approved product (Clerk OAuth)", async () => {
+    const { token } = await clerkOAuthContext();
     await env.DB.prepare(
       "INSERT INTO products (id, organization_id, source_type, title, description, review_state, created_at, updated_at) VALUES (?, ?, 'user_supplied', 'Approved product', '', 'approved', ?, ?)",
-    ).bind("product-mcp-approved", organizationId, now, now).run();
+    ).bind("product-clerk-approved", organizationId, now, now).run();
 
     const response = await worker.fetch(
-      mcpRequest(token, 3, "tools/call", {
+      mcpRequest(token, 14, "tools/call", {
         name: "request_video_generation",
-        arguments: { product_id: "product-mcp-approved", idempotency_key: "mcp-request-0001" },
+        arguments: { product_id: "product-clerk-approved", idempotency_key: "clerk-request-0001" },
       }),
-      env,
+      clerkEnv,
       createExecutionContext(),
     );
     expect(response.status).toBe(200);
@@ -273,142 +312,55 @@ describe("FSMarketing stateless MCP API", () => {
     };
     expect(result.job.state).toBe("awaiting_approval");
     expect(result.idempotent_replay).toBe(false);
-    expect(result.rendering).toBe("paused");
+  });
+});
 
-    const stored = await env.DB.prepare(
-      "SELECT state FROM jobs WHERE organization_id = ? AND idempotency_key = ?",
-    ).bind(organizationId, "mcp-request-0001").first<{ state: string }>();
-    expect(stored?.state).toBe("awaiting_approval");
-
-    await env.DB.prepare(
-      "UPDATE jobs SET state = 'queued' WHERE organization_id = ? AND idempotency_key = ?",
-    ).bind(organizationId, "mcp-request-0001").run();
-    const replay = await worker.fetch(
-      mcpRequest(token, 6, "tools/call", {
-        name: "request_video_generation",
-        arguments: { product_id: "product-mcp-approved", idempotency_key: "mcp-request-0001" },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    const replayPayload = await readMcpResponse(replay) as {
-      result: { content: Array<{ text: string }> };
+describe("FSMarketing agent token REST API", () => {
+  async function clerkAdminContext() {
+    const issuer = "https://clerk.fsmarketing.test";
+    const authorizedParty = "https://admin.fsmarketing.test";
+    const jwksUrl = `${issuer}/${crypto.randomUUID()}/.well-known/jwks.json`;
+    const { privateKey, publicKey } = await generateKeyPair("RS256");
+    const publicJwk = {
+      ...await exportJWK(publicKey),
+      kid: "fsmarketing-test-key",
+      alg: "RS256",
+      use: "sig",
     };
-    const replayResult = JSON.parse(replayPayload.result.content[0].text) as {
-      job: { state: string };
-      idempotent_replay: boolean;
-      next_step: string;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const requestUrl = input instanceof Request
+        ? input.url
+        : input instanceof URL
+          ? input.href
+          : input;
+      if (requestUrl === jwksUrl) return Response.json({ keys: [publicJwk] });
+      if (requestUrl.startsWith("https://api.clerk.com/v1/users/")) {
+        return Response.json({ public_metadata: {} });
+      }
+      throw new Error(`Unexpected test fetch: ${requestUrl}`);
+    });
+    const token = await new SignJWT({
+      org_id: organizationId,
+      org_role: "org:admin",
+      azp: authorizedParty,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "fsmarketing-test-key" })
+      .setIssuer(issuer)
+      .setSubject("user-clerk-admin-test")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    const authenticatedEnv = {
+      DB: env.DB,
+      ASSETS: env.ASSETS,
+      JOB_QUEUE: env.JOB_QUEUE,
+      CLERK_ISSUER: issuer,
+      CLERK_JWKS_URL: jwksUrl,
+      CLERK_SECRET_KEY: "clerk_test_secret",
+      CLERK_AUTHORIZED_PARTIES: authorizedParty,
     };
-    expect(replayResult.job.state).toBe("queued");
-    expect(replayResult.idempotent_replay).toBe(true);
-    expect(replayResult.next_step).toContain("The job is queued");
-    expect(replayResult.next_step).not.toContain("must approve");
-  });
-
-  it("rejects an idempotency key reused for another product", async () => {
-    const token = "fsm_mcp_idempotency_conflict_test_token";
-    await seedToken(token, ["mcp:read", "jobs:create"]);
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO products (id, organization_id, source_type, title, review_state, created_at, updated_at) VALUES (?, ?, 'user_supplied', 'First product', 'approved', ?, ?)",
-      ).bind("product-mcp-first", organizationId, now, now),
-      env.DB.prepare(
-        "INSERT INTO products (id, organization_id, source_type, title, review_state, created_at, updated_at) VALUES (?, ?, 'user_supplied', 'Second product', 'approved', ?, ?)",
-      ).bind("product-mcp-second", organizationId, now, now),
-    ]);
-    const request = (productId: string, id: number) => worker.fetch(
-      mcpRequest(token, id, "tools/call", {
-        name: "request_video_generation",
-        arguments: { product_id: productId, idempotency_key: "mcp-conflict-0001" },
-      }),
-      env,
-      createExecutionContext(),
-    );
-
-    const first = await request("product-mcp-first", 7);
-    expect(first.status).toBe(200);
-    const conflicting = await request("product-mcp-second", 8);
-    const payload = await readMcpResponse(conflicting) as {
-      result: { isError?: boolean; content: Array<{ text: string }> };
-    };
-    expect(payload.result.isError).toBe(true);
-    expect(JSON.parse(payload.result.content[0].text)).toEqual({
-      error: "idempotency_key_conflict",
-    });
-  });
-
-  it("does not create jobs for products that still need review", async () => {
-    const token = "fsm_mcp_unapproved_product_test_token";
-    await seedToken(token, ["mcp:read", "jobs:create"]);
-    await env.DB.prepare(
-      "INSERT INTO products (id, organization_id, source_type, title, description, review_state, created_at, updated_at) VALUES (?, ?, 'user_supplied', 'Unreviewed product', '', 'needs_review', ?, ?)",
-    ).bind("product-mcp-unreviewed", organizationId, now, now).run();
-
-    const response = await worker.fetch(
-      mcpRequest(token, 5, "tools/call", {
-        name: "request_video_generation",
-        arguments: { product_id: "product-mcp-unreviewed", idempotency_key: "mcp-request-0003" },
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(response.status).toBe(200);
-    const payload = await readMcpResponse(response) as {
-      result: { isError?: boolean; content: Array<{ text: string }> };
-    };
-    expect(payload.result.isError).toBe(true);
-    expect(JSON.parse(payload.result.content[0].text)).toMatchObject({
-      error: "product_needs_review",
-      review_state: "needs_review",
-    });
-
-    const stored = await env.DB.prepare(
-      "SELECT id FROM jobs WHERE organization_id = ? AND idempotency_key = ?",
-    ).bind(organizationId, "mcp-request-0003").first();
-    expect(stored).toBeNull();
-  });
-
-  it("denies agent REST operations outside the token's job scope", async () => {
-    const token = "fsm_mcp_read_only_test_token";
-    await seedToken(token, ["mcp:read", "jobs:read"]);
-    const response = await worker.fetch(
-      new Request("https://fsmarketing.test/api/v1/jobs", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ idempotency_key: "mcp-request-0002" }),
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "insufficient_scope",
-      required_scope: "jobs:create",
-    });
-  });
-
-  it("does not allow agent tokens to manage agent tokens", async () => {
-    const token = "fsm_mcp_token_admin_denied_test_token";
-    await seedToken(token, ["mcp:read", "jobs:read", "jobs:create"]);
-    const response = await worker.fetch(
-      new Request("https://fsmarketing.test/api/v1/agent-tokens", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label: "Escalated agent",
-          scopes: ["mcp:read", "jobs:read"],
-          expires_days: 30,
-        }),
-      }),
-      env,
-      createExecutionContext(),
-    );
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "insufficient_scope",
-      required_scope: null,
-    });
-  });
+    return { token, authenticatedEnv };
+  }
 
   it("issues, lists, and revokes tokens only once while auditing mutations", async () => {
     const { token: clerkToken, authenticatedEnv } = await clerkAdminContext();

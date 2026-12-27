@@ -14,7 +14,10 @@
     "FFMPEG_BIN": "ffmpeg",
     "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
     "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
-    "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro"
+    "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro",
+    "CLERK_PUBLISHABLE_KEY": "",
+    "CLERK_SECRET_KEY": "",
+    "DEFAULT_ORGANIZATION_ID": ""
   },
   "d1_databases": [
     {
