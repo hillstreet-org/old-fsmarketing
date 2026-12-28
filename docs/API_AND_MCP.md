@@ -6,17 +6,20 @@ This document describes the Cloudflare Worker API and agent access. As of 2026-1
 
 Production endpoints:
 
-- REST base: `https://api.fsmarketing.pro/api/v1`
+- REST base (canonical after this PR is deployed): `https://api.fsmarketing.pro/v1`
+- Legacy REST base (currently live): `https://api.fsmarketing.pro/api/v1`
 - MCP: `https://mcp.fsmarketing.pro/mcp`
 - Health: `https://api.fsmarketing.pro/health`
 
-The health route was verified with HTTP 200 on 2026-12-28. The MCP endpoint's authenticated initialize flow is covered by local tests; production MCP authentication has not yet been independently smoke-tested.
+This PR adds an API-hostname-only `/v1/*` alias to the existing `/api/v1/*` handlers. The legacy prefix remains supported for existing clients, including the public landing page's root-domain `/api/v1/products` link. No existing route is removed. Until this PR is merged and deployed, production continues to return 404 for `api.fsmarketing.pro/v1/*`.
+
+Production smoke on 2026-12-29: the health endpoint returned HTTP 200, the MCP protected-resource metadata endpoint returned HTTP 200, and an unauthenticated MCP initialize returned HTTP 401. This confirms routing and unauthenticated access control only; an authenticated production OAuth tool call is still pending.
 
 The Cloudflare Worker is attached to the production custom domains `fsmarketing.pro`, `www.fsmarketing.pro`, `app.fsmarketing.pro`, `api.fsmarketing.pro`, and `mcp.fsmarketing.pro`. The production health checks above returned the Worker response. Do not assume the legacy Railway FastAPI `/create` or `/mcp` routes are reachable through those hostnames; the Cloudflare Worker currently owns the configured custom-domain routing. The legacy Railway renderer remains a separate service and has not been verified as the active public renderer.
 
 ## Agent tokens
 
-An existing Clerk owner/admin creates tokens with `POST /api/v1/agent-tokens` using their Clerk bearer session:
+An existing Clerk owner/admin creates tokens with `POST /v1/agent-tokens` using their Clerk bearer session:
 
 ```json
 {
@@ -26,9 +29,9 @@ An existing Clerk owner/admin creates tokens with `POST /api/v1/agent-tokens` us
 }
 ```
 
-Supported scopes are `mcp:read`, `jobs:read`, and `jobs:create`. A token must include `mcp:read` and at least one job scope. The raw token is returned once; only its SHA-256 digest is stored in D1. `GET /api/v1/agent-tokens` lists active-token metadata by default; use `include_history=true` to include revoked and expired records. Results are paginated with `limit` (1–100) and the returned `next_cursor`. `DELETE /api/v1/agent-tokens/{id}` revokes a token. Token creation and first-time revocation are organization-scoped and audited; listing and repeat revocation are not mutations and do not create audit events.
+Supported scopes are `mcp:read`, `jobs:read`, and `jobs:create`. A token must include `mcp:read` and at least one job scope. The raw token is returned once; only its SHA-256 digest is stored in D1. `GET /v1/agent-tokens` lists active-token metadata by default; use `include_history=true` to include revoked and expired records. Results are paginated with `limit` (1–100) and the returned `next_cursor`. `DELETE /v1/agent-tokens/{id}` revokes a token. Token creation and first-time revocation are organization-scoped and audited; listing and repeat revocation are not mutations and do not create audit events.
 
-Use the token as `Authorization: Bearer <token>`. REST agent tokens are limited to `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, and `POST /api/v1/jobs`; all other REST operations require an authorized Clerk session.
+Use the token as `Authorization: Bearer <token>`. REST agent tokens are limited to `GET /v1/jobs`, `GET /v1/jobs/{id}`, and `POST /v1/jobs`; all other REST operations require an authorized Clerk session.
 
 ## MCP tools
 
