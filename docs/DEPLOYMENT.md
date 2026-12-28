@@ -13,7 +13,7 @@
 - Linear: proposed issue workflow; not yet linked
 - Databricks: optional analytics only; not necessary for video rendering
 
-The Cloudflare account already has ten D1 databases, so do not create another one. A read-only D1 query on 2026-12-24 was rejected because the account had exhausted its daily free-tier row-read allowance; remote schema validation and migration application must wait until the quota resets.
+The Cloudflare account currently has ten D1 databases, so do not create another one. There is no dedicated FSMarketing staging D1; do not borrow another project's database for staging. On 2026-12-28, read-only production verification succeeded: `fsmarketing-db` records migrations `0001_initial`, `0002_products_catalog_index`, `0003_agent_tokens`, and `0004_jobs_model`; the `jobs.model` column and index are present. The production database is 131,072 bytes. A time-travel bookmark was captured before applying the additive `0004_jobs_model` migration.
 
 ## Automation
 
@@ -21,7 +21,7 @@ On pull requests: Python tests, Docker build, container health and authenticatio
 On pushes to main: same validation; Railway source integration may build automatically.
 On signed-off semantic version tags (vMAJOR.MINOR.PATCH): GitHub release notes are generated.
 Production auto-merge, automatic code-fixing agents, Docker Hub publishing, DNS changes, and production migrations are **not enabled** without scoped credentials and verified checks.
-The latest GitHub Actions runs failed before starting any job steps because the organization did not start runners; local checks do not replace restoring the GitHub Actions billing/spending limit.
+Latest observed GitHub Actions status for main commit `347d5532457a4d099f2a161c2712bedcef7b932f` (2026-12-27): `CI / Build / Security` run 136 passed; Docker Hub publish run 56 failed; Autopilot run 19 was cancelled. Recheck the relevant workflow on every release; a successful CI run does not prove Docker publishing or production deployment.
 
 ## Cloudflare deployment design
 

@@ -1,15 +1,18 @@
 # FSMarketing REST API and MCP
 
-This document describes the Cloudflare Worker API and agent access. The Worker is implemented but not deployed; production `fsmarketing.pro` still runs the legacy Railway renderer.
+This document describes the Cloudflare Worker API and agent access. As of 2026-12-28, `fsmarketing-api` is deployed in production and its `/health` endpoint returned HTTP 200 on both `https://api.fsmarketing.pro/health` and `https://fsmarketing.pro/health`. This confirms Worker health and routing only; it does not mean video rendering or social publishing is operational.
 
 ## Endpoints
 
-After deployment, use the Worker URL printed by Wrangler:
+Production endpoints:
 
-- REST base: `<worker-url>/api/v1`
-- MCP: `<worker-url>/mcp`
+- REST base: `https://api.fsmarketing.pro/api/v1`
+- MCP: `https://mcp.fsmarketing.pro/mcp`
+- Health: `https://api.fsmarketing.pro/health`
 
-The current public domain is not the Worker URL. The legacy FastAPI `POST https://fsmarketing.pro/create` accepts multipart form data, renders on Railway, and redirects to `/studio`; it is not a JSON video-generation API. Its legacy `/mcp` endpoint is read-only JSON-RPC and does not implement Streamable HTTP.
+The health route was verified with HTTP 200 on 2026-12-28. The MCP endpoint's authenticated initialize flow is covered by local tests; production MCP authentication has not yet been independently smoke-tested.
+
+The Cloudflare Worker is attached to the production custom domains `fsmarketing.pro`, `www.fsmarketing.pro`, `app.fsmarketing.pro`, `api.fsmarketing.pro`, and `mcp.fsmarketing.pro`. The production health checks above returned the Worker response. Do not assume the legacy Railway FastAPI `/create` or `/mcp` routes are reachable through those hostnames; the Cloudflare Worker currently owns the configured custom-domain routing. The legacy Railway renderer remains a separate service and has not been verified as the active public renderer.
 
 ## Agent tokens
 
@@ -49,4 +52,4 @@ pnpm run typecheck
 pnpm test
 ```
 
-Before deploying, inspect and apply the additive D1 migration `0003_agent_tokens.sql` to the existing `fsmarketing-db` only. Do not create another D1 database. Confirm account usage, free-tier spend controls, Worker secrets, and GitHub Actions quotas first. The account's daily D1 read allowance was exhausted on 2026-12-24, so remote schema validation and deployment remain blocked until the quota resets.
+Production verification on 2026-12-28: the existing `fsmarketing-db` migration ledger contains `0001_initial`, `0002_products_catalog_index`, `0003_agent_tokens`, and `0004_jobs_model`; the `jobs.model` column and `idx_jobs_model` index were verified. No new D1 database was created. The account currently has ten D1 databases and no dedicated FSMarketing staging D1, so staging must not borrow another project's database. The production API Worker has no encrypted secret bindings for `CLERK_SECRET_KEY` and `LANGFUSE_SECRET_KEY`; those values are currently plain-text Worker bindings. Convert them to encrypted Worker secrets before any further production code deployment. Do not deploy the current Wrangler config as-is: its blank secret placeholders could overwrite the live values. Video rendering remains paused until a free, quota-verified remote renderer and callback path pass staging tests.
