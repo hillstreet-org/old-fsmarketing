@@ -4,6 +4,7 @@ import { createExecutionContext, env } from "cloudflare:test";
 import initialMigration from "../migrations/0001_initial.sql?raw";
 import catalogIndexMigration from "../migrations/0002_products_catalog_index.sql?raw";
 import agentTokensMigration from "../migrations/0003_agent_tokens.sql?raw";
+import jobsModelMigration from "../migrations/0004_jobs_model.sql?raw";
 import worker, { digestAgentToken, type Env } from "../src/index";
 
 process.env.NODE_ENV = "test";
@@ -33,7 +34,7 @@ let clerkPublicJwk: JWK;
 let clerkPrivateKey: KeyLike;
 
 beforeAll(async () => {
-  for (const migration of [initialMigration, catalogIndexMigration, agentTokensMigration]) {
+  for (const migration of [initialMigration, catalogIndexMigration, agentTokensMigration, jobsModelMigration]) {
     for (const statement of migration.split(";")) {
       const sql = statement.trim();
       if (sql && !sql.startsWith("PRAGMA")) await env.DB.prepare(sql).run();

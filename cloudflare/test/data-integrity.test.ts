@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import initialMigration from "../migrations/0001_initial.sql?raw";
 import catalogIndexMigration from "../migrations/0002_products_catalog_index.sql?raw";
+import jobsModelMigration from "../migrations/0004_jobs_model.sql?raw";
 import { env } from "cloudflare:test";
 import {
   approveJobAtomically,
@@ -13,7 +14,7 @@ const organizationId = "org-fsmarketing-test";
 const now = 1_800_000_000;
 
 beforeAll(async () => {
-  for (const migration of [initialMigration, catalogIndexMigration]) {
+  for (const migration of [initialMigration, catalogIndexMigration, jobsModelMigration]) {
     for (const statement of migration.split(";")) {
       const sql = statement.trim();
       if (sql && !sql.startsWith("PRAGMA")) await env.DB.prepare(sql).run();
