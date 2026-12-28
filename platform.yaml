@@ -39,7 +39,7 @@ domains:
     canonical_version_prefix: /v1
     legacy_version_prefix: /api/v1
     health: https://api.fsmarketing.pro/health
-    canonical_alias_status: implementation_pending
+    canonical_alias_status: implemented_in_pr_not_deployed
   mcp:
     url: https://mcp.fsmarketing.pro/mcp
     status: deployed
@@ -175,7 +175,7 @@ status:
   production_worker: deployed
   api_health: verified
   legacy_api_routes: verified_auth_guard
-  canonical_api_v1_alias: not_implemented
+  canonical_api_v1_alias: implemented_in_pr_not_deployed
   mcp_metadata: verified
   mcp_authenticated_tool_call: pending
   webhook_gateway: not_configured
