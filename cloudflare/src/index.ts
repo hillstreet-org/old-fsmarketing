@@ -558,6 +558,19 @@ function parseAgentTokenCursor(value: string | null): AgentTokenCursor | null {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    // Canonical REST URLs live at api.fsmarketing.pro/v1. Keep the legacy
+    // /api/v1 path intact for existing clients and the root-domain frontend.
+    if (
+      url.hostname === "api.fsmarketing.pro"
+      && (url.pathname === "/v1" || url.pathname.startsWith("/v1/"))
+    ) {
+      const legacyUrl = new URL(url);
+      legacyUrl.pathname = `/api${url.pathname}`;
+      request = new Request(legacyUrl, request);
+      url.pathname = legacyUrl.pathname;
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "ok", service: "fsmarketing-api", environment: env.APP_ENV || "unknown" });
     }

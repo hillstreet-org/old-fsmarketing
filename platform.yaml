@@ -1,0 +1,191 @@
+# FSMarketing project manifest — HillStreet Engineering Platform Standard v1.0.0
+# No credentials or secret values belong in this file.
+
+standard:
+  name: hillstreet-engineering-platform
+  version: "1.0.0"
+
+project:
+  name: FSMarketing
+  slug: fsmarketing
+  domain: fsmarketing.pro
+  repository: hillstreet-org/fsmarketing
+  default_branch: main
+  environments:
+    - development
+    - staging
+    - production
+
+domains:
+  website:
+    url: https://fsmarketing.pro
+    status: deployed
+  www:
+    url: https://www.fsmarketing.pro
+    status: deployed
+    canonical_redirect: https://fsmarketing.pro
+  app:
+    url: https://app.fsmarketing.pro
+    status: deployed
+  admin:
+    url: https://admin.fsmarketing.pro
+    status: legacy_origin_preserved
+  portal:
+    url: https://portal.fsmarketing.pro
+    status: legacy_origin_preserved
+  api:
+    origin: https://api.fsmarketing.pro
+    canonical_base: https://api.fsmarketing.pro/v1
+    canonical_version_prefix: /v1
+    legacy_version_prefix: /api/v1
+    health: https://api.fsmarketing.pro/health
+    canonical_alias_status: implemented_in_pr_not_deployed
+  mcp:
+    url: https://mcp.fsmarketing.pro/mcp
+    status: deployed
+    transport: streamable-http
+  hooks:
+    origin: https://hooks.fsmarketing.pro
+    inbound_prefix: /v1/inbound
+    status: planned_not_configured
+  docs:
+    url: https://docs.fsmarketing.pro
+    status: planned_not_configured
+  status:
+    url: https://status.fsmarketing.pro
+    status: planned_not_configured
+  cdn:
+    url: https://cdn.fsmarketing.pro
+    status: planned_not_configured
+
+platforms:
+  github:
+    enabled: true
+    organization: hillstreet-org
+    repository: fsmarketing
+    source_of_truth: true
+
+  docker_hub:
+    enabled: false
+    desired_image: docker.io/hillstreetorg/fsmarketing
+    current_workflow_image: docker.io/hillstreet/open-affiliate
+    registry_authentication: blocked
+    publish_enabled: false
+    blocker: "Docker Hub API 401; local manifest inspect denied for desired image and old image tag not found"
+
+  cloudflare:
+    enabled: true
+    account: Primary
+    zone: fsmarketing.pro
+    workers:
+      api: fsmarketing-api
+      mcp_gateway: fsmarketing-mcp-gateway
+      mcp_service: fsmarketing-mcp
+    data:
+      d1: fsmarketing-db
+      r2: fsmarketing-os
+      kv: fsmarketing-wk
+      queue: fsmarketing-jobs
+      dead_letter_queue: fsmarketing-jobs-dlq
+    renderer:
+      status: not_configured
+      queue_consumer: fail_closed
+
+  clerk:
+    enabled: true
+    application: FSMarketing
+    production_custom_domain: clerk.fsmarketing.pro
+    domain_dns_status: verified
+    domain_tls_status: verified
+    mcp_resource: https://mcp.fsmarketing.pro/mcp
+    authenticated_mcp_e2e: pending
+
+  linear:
+    enabled: true
+    team: Hillstreet Groups
+    project: fsmarketing
+    new_issue_creation: blocked_by_workspace_free_issue_limit
+
+  sentry:
+    enabled: true
+    organization: hillstreet
+    existing_projects:
+      - fsmarketing
+      - fsmarketing-er
+    canonical_project: fsmarketing
+    duplicate_project_cleanup: not_authorized
+    runtime_event_verification: pending
+
+  notion:
+    enabled: false
+    workspace: REQUIRES_OWNER_SELECTION
+    reason: multiple connected workspaces; no canonical write target selected
+
+  gitbook:
+    enabled: true
+    organization: HillStreet
+    shared_space: Platform
+    visibility: private
+    existing_pages: 119
+    dedicated_fsmarketing_space: pending
+    github_pr_changes_check: passing
+    github_pr_preview_check: passing
+
+runtime:
+  primary: cloudflare-workers
+  optional_container_runtime: none
+  cloud_run:
+    enabled: false
+    reason: gcloud token requires interactive reauthentication; service inventory and zero-cost path unverified
+  render:
+    enabled: false
+    reason: free services sleep and lack persistent local filesystem; unsuitable for stateful production rendering
+
+security:
+  separate_environments: true
+  least_privilege: true
+  secrets_in_source_control: false
+  production_worker_secret_migration:
+    status: required_before_next_deploy
+    affected_bindings:
+      - CLERK_SECRET_KEY
+      - LANGFUSE_SECRET_KEY
+  webhook_signature_validation: required_before_hooks_activation
+  replay_protection: required_before_hooks_activation
+  idempotency: required_before_hooks_activation
+
+cost_policy:
+  currency: USD
+  monthly_budget_usd: 0
+  max_cost_usd: 0
+  allow_paid_fallback: false
+  require_explicit_approval_for_paid_services: true
+  on_quota_exhaustion: queue_or_stop
+
+release:
+  pull_request_required: true
+  tests_required: true
+  staging_before_production: true
+  production_approval_required: true
+  rollback_plan_required: true
+  verify_live_endpoints: true
+
+status:
+  overall: partially_deployed_with_blockers
+  production_worker: deployed
+  api_health: verified
+  legacy_api_routes: verified_auth_guard
+  canonical_api_v1_alias: implemented_in_pr_not_deployed
+  mcp_metadata: verified
+  mcp_authenticated_tool_call: pending
+  webhook_gateway: not_configured
+  docker_hub_publish: blocked
+  cloud_run: disabled
+  render: disabled
+  blockers:
+    - canonical_v1_route_alias_not_implemented
+    - docker_hub_authentication_and_image_namespace
+    - worker_plaintext_secret_migration_before_next_deploy
+    - authenticated_mcp_end_to_end_verification
+    - canonical_notion_workspace_selection
+    - optional_runtime_zero_cost_verification

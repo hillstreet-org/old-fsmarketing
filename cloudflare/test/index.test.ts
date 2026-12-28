@@ -17,6 +17,30 @@ describe("FSMarketing Worker", () => {
     await expect(response.json()).resolves.toMatchObject({ error: "unauthorized" });
   });
 
+  it("supports the canonical /v1 path on the API hostname and preserves /api/v1", async () => {
+    const canonical = await worker.fetch(
+      new Request("https://api.fsmarketing.pro/v1/jobs"),
+      env,
+      createExecutionContext(),
+    );
+    expect(canonical.status).toBe(401);
+    await expect(canonical.json()).resolves.toMatchObject({ error: "unauthorized" });
+
+    const legacy = await worker.fetch(
+      new Request("https://api.fsmarketing.pro/api/v1/jobs"),
+      env,
+      createExecutionContext(),
+    );
+    expect(legacy.status).toBe(401);
+    await expect(legacy.json()).resolves.toMatchObject({ error: "unauthorized" });
+  });
+
+  it("does not rewrite /v1 paths on the public website hostname", async () => {
+    const request = new Request("https://fsmarketing.pro/v1/jobs");
+    const response = await worker.fetch(request, env, createExecutionContext());
+    expect(response.status).toBe(404);
+  });
+
   it("does not expose unknown routes", async () => {
     const request = new Request("https://fsmarketing.test/not-a-route");
     const response = await worker.fetch(request, env, createExecutionContext());
