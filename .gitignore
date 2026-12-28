@@ -46,6 +46,9 @@ my-rules.md
 .DS_Store
 Thumbs.db
 
+# Runtime-only autopilot logs; keep them out of Git history
+.autopilot/
+
 # local DATA_DIR for dev runs
 .data
 .data/
