@@ -38,3 +38,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
       - run: pnpm test
+      - name: Validate production Wrangler config without deploying
+        run: pnpm exec wrangler deploy --dry-run --env="" --keep-vars
+      - name: Validate staging isolation without deploying
+        run: pnpm exec wrangler deploy --dry-run --env staging --keep-vars

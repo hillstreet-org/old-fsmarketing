@@ -21,6 +21,8 @@ describe("Cloudflare deployment configuration", () => {
     expect(staging.name).toBe("fsmarketing-api-staging");
     expect(staging.vars.APP_ENV).toBe("staging");
     expect(staging.preview_urls).toBe(false);
+    expect(staging.routes).toEqual([]);
+    expect(staging.kv_namespaces ?? []).toHaveLength(0);
     expect(staging.vars.R2_STORAGE_ENABLED).toBe("false");
     expect(staging.vars.CLERK_ISSUER).toBe("https://clerk.fsmarketing.pro");
     expect(staging.vars.CLERK_JWKS_URL).toBe("https://clerk.fsmarketing.pro/.well-known/jwks.json");

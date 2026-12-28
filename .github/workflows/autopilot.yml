@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   autopilot:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
