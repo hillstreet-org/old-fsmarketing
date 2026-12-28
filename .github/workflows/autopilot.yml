@@ -3,6 +3,8 @@ name: Autopilot / autonomous fix-test-validate-merge-deploy
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - ".autopilot/**"
   pull_request:
     branches: [main]
   schedule:
