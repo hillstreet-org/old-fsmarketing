@@ -3,7 +3,7 @@ uvicorn==0.34.2
 python-multipart==0.0.37
 Pillow==13.0.0
 sentry-sdk[fastapi]==2.77.0
-psycopg[binary]==3.3.10
+psycopg[binary]==3.3.11
 clerk-backend-api==4.2.0
 httpx==0.29.0
 langfuse==3.7.0
